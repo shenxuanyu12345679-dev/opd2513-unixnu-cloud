@@ -127,12 +127,24 @@ def build_touch_objects(
 
     sdk_kernel_hdr = macos_sdk_kernel_hdr if macos_sdk_kernel_hdr.is_dir() else (tree / '.cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/Headers')
     sdk_usr_hdr = tree / '.cache/fakeroot/usr/include'
+    # -nostdlibinc hides the SDK's usr/include, where TargetConditionals.h lives on macOS.
+    # On Linux the fakeroot copy is installed by scripts/linux/prepare-xnu.py.
+    extra_idirafter = []
+    sdk_usr_hdr_real = Path(sdk) / 'usr/include' if sdk else None
+    if sdk_usr_hdr_real and (sdk_usr_hdr_real / 'TargetConditionals.h').is_file():
+        extra_idirafter = ['-idirafter', str(sdk_usr_hdr_real)]
+    if not (sdk_usr_hdr / 'TargetConditionals.h').is_file() and not extra_idirafter:
+        shim = ws_root / 'checkouts/UniXNU/scripts/linux/TargetConditionals.h'
+        if shim.is_file():
+            sdk_usr_hdr.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(shim, sdk_usr_hdr / 'TargetConditionals.h')
     hid_cflags = (
         '-DNATIVE_HID_SOURCE_API=1',
         '-I', str(hid_inc),
         '-I', str(touch_dir),
         '-idirafter', str(sdk_kernel_hdr),
         '-idirafter', str(sdk_usr_hdr),
+        *extra_idirafter,
         '-Wno-deprecated-enum-enum-conversion',
     )
     hid_obj = touch_out / 'NativeHidInput.o'
