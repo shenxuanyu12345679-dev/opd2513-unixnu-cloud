@@ -170,6 +170,29 @@ def object_vtable(data: bytes, found, name: str, count: int):
     return [entries.get(va + 16 + i * 8) for i in range(count)]
 
 
+def find_llvm_objcopy():
+    import shutil as _sh, os as _os
+    found = _sh.which('llvm-objcopy')
+    if found:
+        return found
+    for cand in (
+        '/opt/homebrew/opt/llvm@22/bin/llvm-objcopy',
+        '/opt/homebrew/opt/llvm/bin/llvm-objcopy',
+        '/usr/local/opt/llvm@22/bin/llvm-objcopy',
+        '/usr/local/opt/llvm/bin/llvm-objcopy',
+    ):
+        if _os.path.isfile(cand):
+            return cand
+    try:
+        import subprocess as _sp
+        out = _sp.run(['xcrun', '-f', 'llvm-objcopy'], capture_output=True, text=True)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return 'llvm-objcopy'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tree', type=Path, default=Path.cwd())
@@ -182,7 +205,7 @@ def main():
     out = tree / 'build/native-legacy-display'
     out.mkdir(parents=True, exist_ok=True)
 
-    objcopy = shutil.which('llvm-objcopy') or '/opt/unixnu-linux/llvm/bin/llvm-objcopy'
+    objcopy = find_llvm_objcopy()
     recipe_path = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
     c_recipe_path = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
     rec = json.loads(recipe_path.read_text().strip().rstrip(','))
