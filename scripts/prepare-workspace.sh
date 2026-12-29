@@ -28,6 +28,11 @@ echo "uefi submodules cloned at pinned commits"
 
 cp -r "$CL/device" "$C/UniXNU-iceland"
 cp -r "$CL/soc-sm8850" "$C/UniXNU-sm8850-common"
+# UniXNU-sheng (SM8550) snapshot: package/ headers+sources and small driver trees used by
+# device/package/* builders (Ath12kWifi firmware is stripped, only include/ is needed)
+mkdir -p "$C/UniXNU-sheng"
+tar -xzf "$CL/overlays/unixnu-sheng.tar.gz" -C "$C/UniXNU-sheng"
+echo "UniXNU-sheng snapshot extracted"
 cp "$CL/unixnu.local.toml" "$C/UniXNU/unixnu.local.toml"
 cp -r "$CL/inputs" "$WS/inputs"
 ls "$C" "$WS/inputs"
