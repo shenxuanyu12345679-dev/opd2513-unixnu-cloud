@@ -118,12 +118,18 @@ def build_touch_objects(
     macos_sdk_env = os.environ.get('ICELAND_MACOS_SDK')
     macos_sdk = Path(macos_sdk_env) if macos_sdk_env else (Path.home() / 'droidvm-build/macos/toolchains/sdks/MacOSX26.1.sdk')
     macos_sdk_kernel_hdr = macos_sdk / 'System/Library/Frameworks/Kernel.framework/Versions/A/Headers'
-    gfx_hdr = macos_sdk_kernel_hdr / 'IOKit/graphics/IOGraphicsTypes.h'
-    if gfx_hdr.is_file():
+    gfx_candidates = [
+        macos_sdk_kernel_hdr / 'IOKit/graphics/IOGraphicsTypes.h',
+        Path(sdk) / 'System/Library/Frameworks/Kernel.framework/Versions/A/Headers/IOKit/graphics/IOGraphicsTypes.h' if sdk else None,
+        tree / '.cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/Headers/IOKit/graphics/IOGraphicsTypes.h',
+        touch_dir / 'include/IOKit/graphics/IOGraphicsTypes.h',
+    ]
+    gfx_src = next((p for p in gfx_candidates if p and p.is_file()), None)
+    if gfx_src:
         gfx_dst = hid_inc / 'IOKit/graphics'
         gfx_dst.mkdir(parents=True, exist_ok=True)
         if not (gfx_dst / 'IOGraphicsTypes.h').exists():
-            shutil.copyfile(gfx_hdr, gfx_dst / 'IOGraphicsTypes.h')
+            shutil.copyfile(gfx_src, gfx_dst / 'IOGraphicsTypes.h')
 
     sdk_kernel_hdr = macos_sdk_kernel_hdr if macos_sdk_kernel_hdr.is_dir() else (tree / '.cache/fakeroot/System/Library/Frameworks/Kernel.framework/Versions/A/Headers')
     sdk_usr_hdr = tree / '.cache/fakeroot/usr/include'
