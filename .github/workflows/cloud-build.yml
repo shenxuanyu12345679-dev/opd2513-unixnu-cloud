@@ -125,6 +125,9 @@ jobs:
           rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/xnu || true
           rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/native-metal-plugin-* || true
           rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/native-legacy-display || true
+          # Keep the built firmware FD before removing the UEFI build tree.
+          FD=$(find checkouts/uefi-iceland/Build -name 'SILICIUM_UEFI.fd' 2>/dev/null | head -1 || true)
+          if [ -n "$FD" ]; then mkdir -p artifacts; cp "$FD" artifacts/; fi
           rm -rf checkouts/uefi-iceland/Build || true
           df -h /
 
