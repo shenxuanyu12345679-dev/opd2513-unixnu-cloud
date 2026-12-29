@@ -1,0 +1,274 @@
+diff --git a/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c b/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
+index fb997ce..ec39008 100644
+--- a/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
++++ b/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
+@@ -211,7 +211,7 @@ STATIC EFI_BLOCK_IO_PROTOCOL  mBlockIo = {
+ STATIC
+ VOID
+ PublishInitrd (
+-  IN CONST VOID  *Fdt
++  IN CONST VOID  *Fdt OPTIONAL
+   )
+ {
+   EFI_STATUS  Status;
+@@ -224,7 +224,7 @@ PublishInitrd (
+   UINT64      End;
+   EFI_HANDLE  Handle;
+ 
+-  CONST UINT64 *Mailbox = (CONST UINT64 *)(UINTN)0xA70FF000ULL;
++  CONST UINT64 *Mailbox = (CONST UINT64 *)(UINTN)0xC68FF000ULL;
+ 
+   if ((Mailbox[0] == 0x314B44524E584E55ULL) && (Mailbox[1] != 0) &&
+       (Mailbox[2] >= PACKED_HEADER_SIZE) && (Mailbox[2] <= 256ULL * 1024 * 1024) &&
+@@ -234,7 +234,7 @@ PublishInitrd (
+     Start = Mailbox[1];
+     End   = Mailbox[1] + Mailbox[2];
+     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: using embedded payload mailbox 0x%lx-0x%lx\n", Start, End));
+-  } else {
++  } else if (Fdt != NULL) {
+     Chosen = FdtPathOffset (Fdt, "/chosen");
+     StartProp = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength) : NULL;
+     EndProp   = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength) : NULL;
+@@ -247,6 +247,9 @@ PublishInitrd (
+       DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in mailbox or /chosen\n"));
+       return;
+     }
++  } else {
++    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no valid mailbox and no device tree\n"));
++    return;
+   }
+   if (End <= Start) {
+     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: empty initrd 0x%lx-0x%lx\n", Start, End));
+@@ -328,9 +331,21 @@ UniXNURamDiskDxeEntry (
+   IN EFI_SYSTEM_TABLE  *SystemTable
+   )
+ {
++  CONST UINT64       *Mailbox = (CONST UINT64 *)(UINTN)0xC68FF000ULL;
+   EFI_HOB_GUID_TYPE  *Hob;
+   UINT64             Dtb;
+ 
++  DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: mailbox magic=0x%lx addr=0x%lx size=0x%lx\n",
++          Mailbox[0], Mailbox[1], Mailbox[2]));
++  if ((Mailbox[0] == 0x314B44524E584E55ULL) && (Mailbox[1] != 0) &&
++      (Mailbox[2] >= PACKED_HEADER_SIZE) && (Mailbox[2] <= 256ULL * 1024 * 1024) &&
++      (Mailbox[1] <= MAX_UINT64 - Mailbox[2]) &&
++      (CompareMem ((CONST VOID *)(UINTN)Mailbox[1], "UNXNFAT1", 8) == 0))
++  {
++    PublishInitrd (NULL);
++    return EFI_SUCCESS;
++  }
++
+   Hob = GetFirstGuidHob (&mEntryArgHobGuid);
+   if (Hob == NULL) {
+     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no entry argument HOB\n"));
+diff --git a/scripts/linux/prepare-xnu.py b/scripts/linux/prepare-xnu.py
+index efef7a6..28bac6c 100755
+--- a/scripts/linux/prepare-xnu.py
++++ b/scripts/linux/prepare-xnu.py
+@@ -76,6 +76,24 @@ def rewrite_sources():
+     # SETUP/kextsymboltool's seekFile() treats `offset != lseek()` as a full disk. check_all_exports runs it with
+     # `-output /dev/null`, where Linux lseek() returns 0, so the export check failed after the kernel link. make
+     # rebuilds the tool when its source changes.
++    installer = XNU / 'SETUP/installfile/installfile.c'
++    itext = installer.read_text()
++    if 'WSL drvfs cannot rename over' not in itext:
++        old_rename = '\tret = rename(dsttmpname, dst);\n\tif (ret < 0) {\n\t\terr(EX_NOINPUT, "rename(%s, %s)", dsttmpname, dst);\n\t}'
++        new_rename = ('\tret = rename(dsttmpname, dst);\n'
++                      '\tif (ret < 0) {\n'
++                      '\t\t/* WSL drvfs cannot rename over a read-only destination (installed headers are 0444). */\n'
++                      '\t\t(void)unlink(dst);\n'
++                      '\t\tret = rename(dsttmpname, dst);\n'
++                      '\t}\n'
++                      '\tif (ret < 0) {\n'
++                      '\t\terr(EX_NOINPUT, "rename(%s, %s)", dsttmpname, dst);\n'
++                      '\t}')
++        if itext.count(old_rename) != 1:
++            sys.exit(f'{installer}: rename() block not found')
++        installer.write_text(itext.replace(old_rename, new_rename))
++        info('patched SETUP/installfile/installfile.c: replace read-only destinations on drvfs')
++
+     tool = XNU / 'SETUP/kextsymboltool/kextsymboltool.c'
+     text = tool.read_text()
+     if 'S_ISCHR' not in text:
+@@ -87,6 +105,32 @@ def rewrite_sources():
+         tool.write_text(text)
+         info('patched SETUP/kextsymboltool/kextsymboltool.c: lseek() on /dev/null is not a write error')
+ 
++    # XNU 27's os/base.h uses the four-argument __ptrauth qualifier with the "authenticates-null-values" string
++    # flag (Apple clang extension). The toolchain's upstream clang 24 only accepts three arguments; dropping the
++    # flag keeps the signed null pointer and is compatible with the compiler.
++    for header in (XNU / 'libkern/os/base.h', XNU / 'iokit/IOKit/IOCircularDataQueueImplementation.h'):
++        text = header.read_text()
++        if ', "authenticates-null-values")' in text:
++            header.write_text(text.replace(', "authenticates-null-values")', ')'))
++            info(f'patched {header.relative_to(XNU)}: drop the four-argument __ptrauth string flag')
++    # Installed copies from an earlier build (installhdrs is skipped by its stamp file once done) keep the
++    # Apple-only flag; patch them in place instead of deleting, which would leave the fakeroot incomplete.
++    if FAKEROOT.is_dir():
++        for installed in list(FAKEROOT.rglob('base.h')) + list(FAKEROOT.rglob('IOCircularDataQueueImplementation.h')):
++            if 'os/base.h' not in installed.as_posix() and installed.name != 'IOCircularDataQueueImplementation.h':
++                continue
++            try:
++                text = installed.read_text()
++            except OSError:
++                continue
++            if ', "authenticates-null-values")' in text:
++                try:
++                    installed.chmod(0o644)
++                    installed.write_text(text.replace(', "authenticates-null-values")', ')'))
++                    info(f'patched installed {installed.relative_to(FAKEROOT)}: drop the four-argument __ptrauth string flag')
++                except OSError:
++                    pass
++
+     (FAKEROOT / 'usr/include').mkdir(parents=True, exist_ok=True)
+     shutil.copyfile(HERE / 'TargetConditionals.h', FAKEROOT / 'usr/include/TargetConditionals.h')
+ 
+diff --git a/scripts/prepare-xnu-source.py b/scripts/prepare-xnu-source.py
+index 93a0341..1deaefd 100755
+--- a/scripts/prepare-xnu-source.py
++++ b/scripts/prepare-xnu-source.py
+@@ -23,19 +23,26 @@ TOKEN = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+ 
+ 
+ def fetch(url):
+-    request = urllib.request.Request(url, headers={'User-Agent': 'unixnu-prepare-xnu-source'})
+-    if TOKEN and urllib.parse.urlsplit(url).hostname in ('api.github.com', 'raw.githubusercontent.com'):
+-        request.add_header('Authorization', f'Bearer {TOKEN}')
+-    for attempt in range(3):
+-        try:
+-            with urllib.request.urlopen(request, timeout=45) as response:
+-                return response.read()
+-        except (OSError, EOFError, http.client.IncompleteRead) as error:
+-            if isinstance(error, urllib.error.HTTPError) and error.code not in (429, 500, 502, 503, 504):
+-                raise
+-            if attempt == 2:
+-                raise
+-            time.sleep(attempt + 1)
++    candidates = [url]
++    if urllib.parse.urlsplit(url).hostname in ('api.github.com', 'raw.githubusercontent.com', 'codeload.github.com'):
++        candidates.append('https://gh-proxy.com/' + url)
++    last_error = None
++    for candidate in candidates:
++        request = urllib.request.Request(candidate, headers={'User-Agent': 'unixnu-prepare-xnu-source'})
++        if TOKEN and urllib.parse.urlsplit(candidate).hostname in ('api.github.com', 'raw.githubusercontent.com'):
++            request.add_header('Authorization', f'Bearer {TOKEN}')
++        for attempt in range(3):
++            try:
++                with urllib.request.urlopen(request, timeout=45) as response:
++                    return response.read()
++            except (OSError, EOFError, http.client.IncompleteRead) as error:
++                last_error = error
++                if isinstance(error, urllib.error.HTTPError) and error.code not in (429, 500, 502, 503, 504):
++                    break
++                if attempt == 2:
++                    break
++                time.sleep(attempt + 1)
++    raise last_error
+ 
+ 
+ def archive_entries(directory, tag):
+diff --git a/scripts/unixnu/bootimg.py b/scripts/unixnu/bootimg.py
+index 748e864..9673219 100644
+--- a/scripts/unixnu/bootimg.py
++++ b/scripts/unixnu/bootimg.py
+@@ -23,14 +23,14 @@ MKBOOTIMG_FLAGS = ('base', 'kernel_offset', 'tags_offset', 'pagesize', 'header_v
+                    'os_patch_level', 'ramdisk_offset', 'second_offset', 'cmdline')
+ 
+ 
+-def compile_shim(uefi, base, size, requires_header, scratch):
++def compile_shim(uefi, base, size, requires_header, scratch, payload_size=0):
+     clang, objcopy, nm = tool('clang'), tool('llvm-objcopy', 'brew install llvm'), tool('llvm-nm', 'brew install llvm')
+     source = uefi / 'BootShim/BootShim.S'
+     if not source.is_file():
+         raise Error(f'{source} missing: --uefi must be a Mu-Silicium checkout')
+     obj = scratch / 'shim.o'
+     run([clang, '--target=aarch64-none-elf', '-c', f'-DFD_BASE={base}', f'-DFD_SIZE={size}',
+-         f'-DREQUIRES_KERNEL_HEADER={int(requires_header)}', source, '-o', obj], capture=True)
++         f'-DREQUIRES_KERNEL_HEADER={int(requires_header)}', f'-DPAYLOAD_SIZE={payload_size}', source, '-o', obj], capture=True)
+     run([objcopy, '-O', 'binary', obj, scratch / 'shim.bin'], capture=True)
+     shim = (scratch / 'shim.bin').read_bytes()
+     symbols = run([nm, '-n', obj], capture=True)
+@@ -94,19 +94,8 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
+     compatibility = {}
+     with tempfile.TemporaryDirectory(prefix='unixnu-bootimg-') as scratch_name:
+         scratch = Path(scratch_name)
+-        if template:
+-            shim, firmware, tree, template_image, compatibility = boot_template.prepare(ctx, template, firmware)
+-            image.update(template_image)
+-            log('bootimg: using qualified firmware transport with the current DarwinBoot loader')
+-        else:
+-            shim = compile_shim(uefi, base, size, requires_header, scratch)
+-            if append_dtb:
+-                tree = patch_dtb(Path(dtb).read_bytes(), ctx.board.get('bootimg', {}).get('dtb_node', []), scratch)
+-                if tree[:4] != b'\xd0\x0d\xfe\xed' or struct.unpack_from('>I', tree, 4)[0] != len(tree):
+-                    raise Error('invalid compiled device tree')
+-            else:
+-                tree = b''
+-        combined = shim + firmware
++        # Encode the ramdisk before compiling BootShim: the embedded payload size
++        # is baked into the shim's mailbox write via the PAYLOAD_SIZE define.
+         decoded_size = Path(ramdisk).stat().st_size if ramdisk else 0
+         if ramdisk:
+             ramdisk_path = Path(ramdisk)
+@@ -125,6 +114,25 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
+         maximum = image.get('ramdisk_max_bytes')
+         if maximum and ramdisk_path.stat().st_size > maximum:
+             raise Error(f'encoded ramdisk exceeds the board limit of {maximum} bytes')
++        # The embedded transport appends the page-padded payload after BootShim + FD
++        # and BootShim records the padded span in the mailbox, so size it here.
++        embedded = bool(image.get('embed_ramdisk_in_kernel'))
++        payload_size = ramdisk_path.stat().st_size if (embedded and ramdisk_path.stat().st_size) else 0
++        if payload_size:
++            payload_size += (-payload_size) & 0xfff
++        if template:
++            shim, firmware, tree, template_image, compatibility = boot_template.prepare(ctx, template, firmware)
++            image.update(template_image)
++            log('bootimg: using qualified firmware transport with the current DarwinBoot loader')
++        else:
++            shim = compile_shim(uefi, base, size, requires_header, scratch, payload_size)
++            if append_dtb:
++                tree = patch_dtb(Path(dtb).read_bytes(), ctx.board.get('bootimg', {}).get('dtb_node', []), scratch)
++                if tree[:4] != b'\xd0\x0d\xfe\xed' or struct.unpack_from('>I', tree, 4)[0] != len(tree):
++                    raise Error('invalid compiled device tree')
++            else:
++                tree = b''
++        combined = shim + firmware
+         # Optional v4 embedded UNXNFAT1 transport: append the packed payload directly
+         # after BootShim + FD, update ARM64 image_size so ABL copies the full span,
+         # and leave the Android boot v4 ramdisk slot empty.
+diff --git a/scripts/unixnu/devicetree.py b/scripts/unixnu/devicetree.py
+index 5ce3317..1cd2ddd 100644
+--- a/scripts/unixnu/devicetree.py
++++ b/scripts/unixnu/devicetree.py
+@@ -216,7 +216,10 @@ def hardware_properties(entry, handles, base=0):
+             entry.strings(key)
+             properties.append((key, raw))
+         elif key in U32:
+-            properties.append((key, struct.pack('<I', entry.scalar(key))))
++            value = struct.pack('<I', entry.scalar(key))
++            properties.append((key, value))
++            if key == 'phandle':
++                properties.append(('AAPL,phandle', value))
+         elif key in U64:
+             cells = entry.cells(key)
+             if len(cells) not in (1, 2):
+diff --git a/scripts/unixnu/kernel.py b/scripts/unixnu/kernel.py
+index 43e7a3d..308d09c 100644
+--- a/scripts/unixnu/kernel.py
++++ b/scripts/unixnu/kernel.py
+@@ -283,6 +283,15 @@ def build(ctx, modules):
+         tool('xcodebuild', 'the kernel step builds with the Xcode iphoneos SDK')
+     env.update(xnu_env(ctx))
+     env.update(version_env(modules, ctx))
++    if platform.system() == 'Linux':
++        # The toolchain's clang wrapper default is iOS 17 / arm64; the kernel profile selects the real
++        # deployment (macOS 27 on this tree) and architecture (arm64e). Keep the -target consistent with
++        # -mios-version-min and --target from the compile records, or -Werror promotes the overriding-option
++        # warning to an error in the archive builders.
++        _ios = env.get('UNIXNU_IOS_VERSION', '17.0')
++        _arch = env.get('UNIXNU_XNU_ARCH', 'arm64')
++        env['UNIXNU_SDK_VERSION'] = _ios
++        env['DARWIN_TRIPLE'] = f'{_arch}-apple-ios{_ios}'
+     if ctx.schema_version == 2:
+         env['UNIXNU_PATCH_LIST'] = str(patches.prepare(ctx, modules, env=env))
+         generated = ctx.tree / 'build/generated'

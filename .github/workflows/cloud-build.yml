@@ -1,0 +1,172 @@
+name: iceland macOS 27.3 cloud build (OPD2513)
+
+on:
+  workflow_dispatch:
+    inputs:
+      root_storage:
+        description: Build the userdata root image (zstd)
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iceland-cloud-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: macos-26
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      UNIXNU_IPSW_JOBS: 16
+      UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD || 'unixnu' }}
+      UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID || '0f091303' }}
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out cloud repo
+        uses: actions/checkout@v4
+        with:
+          path: cloud
+
+      - name: Check out UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: fed8ee0afac76b60b02ef549c244bc39ec4dc63c
+          path: checkouts/UniXNU
+          fetch-depth: 1
+
+      - name: Check out iceland UEFI tree
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/uefi-iceland
+          ref: 4972f097dbd28a88a7480f5cb3e0f20e0a7c6c4d
+          path: checkouts/uefi-iceland
+          fetch-depth: 1
+
+      - name: Lay out workspace (patches, submodules, device, inputs)
+        run: bash cloud/scripts/prepare-workspace.sh
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Select Xcode
+        run: |
+          XCODE_DEV=""
+          if [ -d "/Applications/Xcode_26.6.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode_26.6.app/Contents/Developer"
+          else
+            for d in $(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V -r); do
+              if [ -d "$d/Contents/Developer" ]; then XCODE_DEV="$d/Contents/Developer"; break; fi
+            done
+          fi
+          if [ -z "$XCODE_DEV" ] && [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+            XCODE_DEV="/Applications/Xcode.app/Contents/Developer"
+          fi
+          [ -n "$XCODE_DEV" ] || { echo "No usable Xcode found under /Applications" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$XCODE_DEV" >> "$GITHUB_ENV"
+          "$XCODE_DEV/usr/bin/xcodebuild" -version || true
+          xcrun --sdk macosx --show-sdk-version || true
+
+      - name: Install build tools
+        run: |
+          brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja bison pkgconf unifdef openssl@3 zstd glslang
+          {
+            echo "$HOME/.cargo/bin"
+            echo "/opt/homebrew/opt/bison/bin"
+          } >> "$GITHUB_PATH"
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import os
+          toolchain = Path('uefi-toolchain').resolve()
+          toolchain.mkdir(exist_ok=True)
+          for name in ('clang', 'llvm-lib', 'llvm-rc', 'lld-link'):
+              package = 'lld@22' if name == 'lld-link' else 'llvm@22'
+              target = toolchain / name
+              link = Path('/opt/homebrew/opt') / package / 'bin' / name
+              if not link.exists():
+                  print('missing', link)
+                  continue
+              if target.exists() or target.is_symlink():
+                  target.unlink()
+              target.symlink_to(link)
+          with open(os.environ['GITHUB_ENV'], 'a') as output:
+              output.write('CLANG_BIN=' + str(toolchain) + '/\n')
+          PYTHON
+
+      - name: Restore build cache
+        id: build-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: iceland-cloud-v1-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: iceland-cloud-v1-${{ runner.os }}-
+          path: |
+            checkouts/UniXNU/out/feeds
+            checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/.cache/xnu-work
+
+      - name: Build images
+        id: build-images
+        run: bash cloud/scripts/cloud-build.sh
+
+      - name: Free disk space before root storage
+        if: ${{ always() && inputs.root_storage != false && steps.build-images.outcome == 'success' }}
+        run: |
+          df -h /
+          rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/xnu || true
+          rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/native-metal-plugin-* || true
+          rm -rf checkouts/UniXNU/out/iceland/*/*/tree/build/native-legacy-display || true
+          rm -rf checkouts/uefi-iceland/Build || true
+          df -h /
+
+      - name: Build root storage
+        if: ${{ inputs.root_storage != false && steps.build-images.outcome == 'success' }}
+        run: |
+          cd checkouts/UniXNU
+          python3 unixnu build userdata -j 8 --os macos-27
+
+      - name: Stage device artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          T=checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos
+          cp "$T/boot/boot.img" artifacts/ 2>/dev/null || true
+          cp "$T/boot/boot.json" artifacts/ 2>/dev/null || true
+          cp "$T/payload/payload.img" artifacts/ 2>/dev/null || true
+          cp "$T/kernel/kernel.macho" artifacts/ 2>/dev/null || true
+          cp "$T/package.manifest.json" artifacts/ 2>/dev/null || true
+          cp "$T/runtime/data.dbr" artifacts/ 2>/dev/null || true
+          cp "$T/runtime/generated.json" artifacts/ 2>/dev/null || true
+          if [ -f "$T/userdata/userdata-root.json" ]; then
+            cp "$T/userdata/userdata-root.json" artifacts/ || true
+            zstd -T0 -3 --sparse "$T/userdata/userdata-root.img" -o artifacts/userdata-root.img.zst || true
+          fi
+          FD=$(find checkouts/uefi-iceland/Build -name 'SILICIUM_UEFI.fd' 2>/dev/null | head -1 || true)
+          [ -n "$FD" ] && cp "$FD" artifacts/ || true
+          mkdir -p artifacts/logs
+          cp logs/*.log artifacts/logs/ 2>/dev/null || true
+          cp checkouts/UniXNU/out/iceland/*/*/logs/*.log artifacts/logs/ 2>/dev/null || true
+          ls -la artifacts
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: iceland-macos-27.3-images
+          path: artifacts/
+          compression-level: 0
+          retention-days: 3
+
+      - name: Save build cache
+        if: always() && steps.build-images.outcome == 'success' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: iceland-cloud-v1-${{ runner.os }}-${{ github.run_id }}
+          path: |
+            checkouts/UniXNU/out/feeds
+            checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/.cache/xnu-work

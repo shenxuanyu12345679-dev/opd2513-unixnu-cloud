@@ -1,0 +1,19 @@
+# Device patch paths for OPD2513 (OnePlus Pad 3 Pro, SM8850P) on xnu-12377
+iceland-board-ufs-pac.patch
+iceland-4k-39bit-va.patch
+iceland-early-panic-diag.patch
+iceland-darwin26-lockdown-sysctl.patch
+iceland-block-descriptor-pac.patch
+iceland-arm64e-ptmf-workloop.patch
+iceland-ufs-part-read.patch
+# M0: dropped iceland-wifi-association-event.patch - upstream UniXNU already owns the Apple11 association event
+iceland-wifi-dma-normal-nc.patch
+iceland-platform-sleep.patch
+iceland-dynamic-unixnu-gpt.patch
+iceland-bootb-switch.patch
+iceland-pm-lowpowermode.patch
+iceland-shutdown-watchdog.patch
+# M0: dropped iceland-ccidx-cache-info.patch - superseded by upstream arm64-ccidx-cache-info.patch
+iceland-edge-prefer-p-cluster.patch
+iceland-armv8-crypto-ext.patch
+# M0: parked iceland-vm16k.patch - rebased against a cs_text_fixup_hash XNU variant absent from xnu-12377.121.6ac9718fb
