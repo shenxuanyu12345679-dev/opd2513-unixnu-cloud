@@ -80,6 +80,8 @@ jobs:
           {
             echo "$HOME/.cargo/bin"
             echo "/opt/homebrew/opt/bison/bin"
+            echo "/opt/homebrew/opt/llvm@22/bin"
+            echo "/opt/homebrew/opt/llvm/bin"
           } >> "$GITHUB_PATH"
           python3 - <<'PYTHON'
           from pathlib import Path
