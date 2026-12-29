@@ -148,6 +148,9 @@ def build_touch_objects(
         '-DNATIVE_HID_SOURCE_API=1',
         '-I', str(hid_inc),
         '-I', str(touch_dir),
+        # Shipped iig-generated HIDDriverKit/DriverKit declarations (generated on the
+        # Linux bring-up host; on macOS they are not part of the kernel SDK headers).
+        '-I', str(touch_dir / 'include'),
         '-idirafter', str(sdk_kernel_hdr),
         '-idirafter', str(sdk_usr_hdr),
         *extra_idirafter,
