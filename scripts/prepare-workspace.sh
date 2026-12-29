@@ -35,4 +35,8 @@ tar -xzf "$CL/overlays/unixnu-sheng.tar.gz" -C "$C/UniXNU-sheng"
 echo "UniXNU-sheng snapshot extracted"
 cp "$CL/unixnu.local.toml" "$C/UniXNU/unixnu.local.toml"
 cp -r "$CL/inputs" "$WS/inputs"
+# Prebuilt Ath12kWifi arm64e objects (wifi/build_wifi.py requires them at out/iceland/ath12k-wifi-macos27)
+mkdir -p "$C/UniXNU/out/iceland"
+tar -xzf "$CL/overlays/ath12k-wifi-macos27.tar.gz" -C "$C/UniXNU/out/iceland"
+echo "ath12k-wifi-macos27 objects extracted"
 ls "$C" "$WS/inputs"
