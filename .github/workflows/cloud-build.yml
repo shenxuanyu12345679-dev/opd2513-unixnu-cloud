@@ -76,7 +76,7 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja bison pkgconf unifdef openssl@3 zstd glslang
+          brew install dtc llvm lld llvm@22 lld@22 cmake mtools ninja bison pkgconf unifdef openssl@3 zstd glslang rustup blacktop/tap/ipsw
           {
             echo "$HOME/.cargo/bin"
             echo "/opt/homebrew/opt/bison/bin"
@@ -99,6 +99,8 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a') as output:
               output.write('CLANG_BIN=' + str(toolchain) + '/\n')
           PYTHON
+          rustup toolchain install 1.98.0 --profile minimal --component rust-src
+          rustup default 1.98.0
 
       - name: Restore build cache
         id: build-cache
