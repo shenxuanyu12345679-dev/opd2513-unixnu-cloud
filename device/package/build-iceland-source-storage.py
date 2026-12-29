@@ -83,6 +83,29 @@ def helper(name, path):
     return module
 
 
+def find_llvm_objcopy():
+    import shutil as _sh, os as _os
+    found = _sh.which('llvm-objcopy')
+    if found:
+        return found
+    for cand in (
+        '/opt/homebrew/opt/llvm@22/bin/llvm-objcopy',
+        '/opt/homebrew/opt/llvm/bin/llvm-objcopy',
+        '/usr/local/opt/llvm@22/bin/llvm-objcopy',
+        '/usr/local/opt/llvm/bin/llvm-objcopy',
+    ):
+        if _os.path.isfile(cand):
+            return cand
+    try:
+        import subprocess as _sp
+        out = _sp.run(['xcrun', '-f', 'llvm-objcopy'], capture_output=True, text=True)
+        if out.returncode == 0 and out.stdout.strip():
+            return out.stdout.strip()
+    except Exception:
+        pass
+    return 'llvm-objcopy'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tree', type=Path, default=Path.cwd())
@@ -173,7 +196,7 @@ OSDefineOperatorMethods(IOBlockStorageDevice)
         (pkg / 'IcelandSourceStorage.cpp', False, False),
     ]
 
-    objcopy = shutil.which('llvm-objcopy') or '/opt/unixnu-linux/llvm/bin/llvm-objcopy'
+    objcopy = find_llvm_objcopy()
     objects = []
     for src, is_late, allow_warn in sources:
         out_o = out / (src.stem + '.o')
