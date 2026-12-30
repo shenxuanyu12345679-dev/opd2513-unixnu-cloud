@@ -27,6 +27,15 @@ jobs:
       UNIXNU_LAB_PASSWORD: ${{ secrets.UNIXNU_LAB_PASSWORD || 'unixnu' }}
       UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID || '0f091303' }}
       GITHUB_TOKEN: ${{ github.token }}
+      # Xcode clang 26.6 turns on -fptrauth-function-pointer-type-discrimination for
+      # -mkernel on arm64e; the qualified Linux clang shim (kernel.py linux_env) does NOT.
+      # That made ~39k __DATA_CONST __auth_ptr slots carry non-zero diversities while
+      # the call sites expect zero, causing "PAC failure from kernel with IA key".
+      # Keep the same warning suppressions as build-xnu-4k-baseline.sh's default.
+      XNU_EXTRA_CFLAGS: >-
+        -Wno-reserved-identifier -Wno-pre-c11-compat -Wno-missing-designated-field-initializers
+        -Wno-suggest-override -Wno-unnecessary-virtual-specifier -Wno-suggest-destructor-override
+        -Wno-ms-bitfield-padding -fno-ptrauth-function-pointer-type-discrimination
     steps:
       - name: Check out cloud repo
         uses: actions/checkout@v4
@@ -113,6 +122,15 @@ jobs:
           path: |
             checkouts/UniXNU/out/feeds
             checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos/tree/.cache/xnu-work
+
+      - name: Verify arm64e ptrauth ABI flags
+        run: |
+          CLANG="$DEVELOPER_DIR/usr/bin/clang"
+          "$CLANG" --version | head -3
+          echo 'int ptrauth_probe(void) { return 0; }' > /tmp/unixnu-ptrauth-probe.c
+          "$CLANG" -target arm64e-apple-ios27.0 -mkernel -fsyntax-only \
+            -fno-ptrauth-function-pointer-type-discrimination /tmp/unixnu-ptrauth-probe.c
+          echo "XNU_EXTRA_CFLAGS=$XNU_EXTRA_CFLAGS"
 
       - name: Build images
         id: build-images
