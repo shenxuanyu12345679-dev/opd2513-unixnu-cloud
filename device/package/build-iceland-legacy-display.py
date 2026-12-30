@@ -205,6 +205,27 @@ def main():
     out = tree / 'build/native-legacy-display'
     out.mkdir(parents=True, exist_ok=True)
 
+    # Unify C-kit callback ptrauth schemas with C++ callers before compiling any
+    # touch/audio/video/SMMU C or C++ objects (C kits default to discriminator-0
+    # function pointers while C++ stores type-hash signatures).
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from c_ptrauth_abi import annotate_c_abi_headers
+    ws_root = pkg.parents[2]
+    annotate_c_abi_headers([
+        tree / 'kits/ArmSmmu4K',
+        device.parent / 'UniXNU/kits/ArmSmmu4K',
+        ws_root / 'checkouts/UniXNU-sheng/package',
+        ws_root / 'checkouts/UniXNU/drivers/QcomGeniSpi',
+        ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/include',
+        ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/src',
+        ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/shim',
+        ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/kernel',
+        pkg, pkg / 'common', pkg / 'touch', pkg / 'audio', pkg / 'video',
+        pkg / 'power', pkg / 'dp', pkg / 'camera', pkg / 'usb', pkg / 'wifi',
+        pkg / 'bluetooth', pkg / 'acm',
+    ], label='legacy-display',
+       bridge_c_path=(out / 'c_ptrauth_bridges_legacy.c'))
+
     objcopy = find_llvm_objcopy()
     recipe_path = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/iokit/DEVELOPMENT/IOPlatformExpert.cpo.json'
     c_recipe_path = tree / 'build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/osfmk/DEVELOPMENT/startup.o.json'
@@ -736,6 +757,12 @@ extern "C" volatile uint32_t native_ufs_dpu_state = 0;
     # 7. Archive into libNativeLegacyDisplay.late.a + emit build-report.json
     archive = out / 'libNativeLegacyDisplay.late.a'
     archive.unlink(missing_ok=True)
+    cb_bridge_obj = None
+    cb_bridge_src = out / 'c_ptrauth_bridges_legacy.c'
+    if cb_bridge_src.is_file() and cb_bridge_src.stat().st_size:
+        cb_bridge_obj = out / 'c_ptrauth_bridges_legacy.o'
+        sheng_pkg_inc = ws_root / 'checkouts/UniXNU-sheng/package'
+        compile_c(cb_bridge_src, cb_bridge_obj, ('-I', str(sheng_pkg_inc)))
     archive_objs = [
         disp_late, out / 'original-bindings.o', out / 'original-addresses.o',
         out / 'IcelandLegacyDisplayProbe.o', out / 'IcelandDpuDirect.o', out / 'LegacyDisplaySupport27.o', compat_obj, gop_late,
@@ -743,6 +770,7 @@ extern "C" volatile uint32_t native_ufs_dpu_state = 0;
         aes_late, out / 'aes-bindings.o', out / 'aes-addresses.o', out / 'SoftwareAesProbe.o',
         eth_late, eth_out / 'eth-bindings.o', eth_out / 'eth-addresses.o',
         soft_gpu_obj,
+        *([cb_bridge_obj] if cb_bridge_obj else []),
         *touch_objs,
         *usb_objs,
         *audio_objs,
