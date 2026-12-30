@@ -164,6 +164,7 @@ jobs:
           cp "$T/boot/boot.json" artifacts/ 2>/dev/null || true
           cp "$T/payload/payload.img" artifacts/ 2>/dev/null || true
           cp "$T/kernel/kernel.macho" artifacts/ 2>/dev/null || true
+          cp "$T/kernel/kernel.map.json" artifacts/ 2>/dev/null || true
           cp "$T/package.manifest.json" artifacts/ 2>/dev/null || true
           cp "$T/runtime/data.dbr" artifacts/ 2>/dev/null || true
           cp "$T/runtime/generated.json" artifacts/ 2>/dev/null || true

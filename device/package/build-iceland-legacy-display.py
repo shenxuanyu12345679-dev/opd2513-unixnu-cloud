@@ -220,6 +220,7 @@ def main():
         ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/src',
         ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/shim',
         ws_root / 'checkouts/UniXNU-sheng/drivers/QcomIris/kernel',
+        ws_root / 'checkouts/UniXNU-sheng/drivers/Ath12kWifi/include',
         pkg, pkg / 'common', pkg / 'touch', pkg / 'audio', pkg / 'video',
         pkg / 'power', pkg / 'dp', pkg / 'camera', pkg / 'usb', pkg / 'wifi',
         pkg / 'bluetooth', pkg / 'acm',
