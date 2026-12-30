@@ -179,10 +179,6 @@ unixnu = "../UniXNU"
 # ICELANDESP payload embedded after BootShim + UEFI FD (UNXNRDK1 mailbox handoff).
 [bootimg.image]
 header_version = 4
-# OnePlus ABL falls back to the stock boot partition when handed a gzip-compressed
-# kernel stream (no ARM64 Image magic at offset 56). Emit the uncompressed BootShim
-# + firmware blob instead; verified size ~60.6 MiB < max_image_bytes.
-kernel_compression = "none"
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
 ramdisk_max_bytes = 214958080
