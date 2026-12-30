@@ -63,7 +63,6 @@ kernel_args = [
   "interrupt-masked-debug-mode=0",
   "sched_preemption_disable_debug_mode=0",
   "opd2513-panic-reboot=1",
-  "data-reset=1",
   "vc-text=1",
   "exec-log=1",
   "boot-progress=2",
