@@ -1,0 +1,142 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+index 7b00af2..35e55e2 100644
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -11336,6 +11336,11 @@ process_signature(proc_t p, struct image_params *imgp)
+ 	int spawn = (imgp->ip_flags & IMGPF_SPAWN);
+ 	const int vfexec = 0;
+ 	os_reason_t signature_failure_reason = OS_REASON_NULL;
++	{
++		extern void opd2513_diagf(const char *, ...);
++		opd2513_diagf("cp=ps enter pid=%d mac=%d cse=%llx f=%x\n", proc_getpid(p),
++		    imgp->ip_mac_return, (unsigned long long)(uintptr_t)imgp->ip_cs_error, imgp->ip_csflags);
++	}
+ 
+ 	/*
+ 	 * Override inherited code signing flags with the
+@@ -11534,6 +11539,11 @@ process_signature(proc_t p, struct image_params *imgp)
+ 	}
+ 
+ done:
++	{
++		extern void opd2513_diagf(const char *, ...);
++		opd2513_diagf("cp=ps done err=%d unexp=%d rsn=%llx\n", error, (int)unexpected_failure,
++		    (unsigned long long)(uintptr_t)signature_failure_reason);
++	}
+ 	if (0 == error) {
+ 		/*
+ 		 * Update the new process's signature-dependent process state.
+@@ -11586,6 +11596,13 @@ done:
+ 			error = 0;
+ 		} else {
+ 			assert(signature_failure_reason != OS_REASON_NULL);
++			{
++				extern void opd2513_diagf(const char *, ...);
++				opd2513_diagf("cp=ps kill ns=%u code=%llu fl=%llx\n",
++				    signature_failure_reason->osr_namespace,
++				    (unsigned long long)signature_failure_reason->osr_code,
++				    (unsigned long long)signature_failure_reason->osr_flags);
++			}
+ 			psignal_with_reason(p, SIGKILL, signature_failure_reason);
+ 			signature_failure_reason = OS_REASON_NULL;
+ 		}
+diff --git a/bsd/kern/kern_trustcache.c b/bsd/kern/kern_trustcache.c
+index 111a523..e62390d 100644
+--- a/bsd/kern/kern_trustcache.c
++++ b/bsd/kern/kern_trustcache.c
+@@ -1207,6 +1207,8 @@ load_static_trust_cache(void)
+ 	trust_cache_offsets_t *tc_offsets = NULL;
+ 	unsigned int tc_dt_prop_length = 0;
+ 	size_t tc_segment_length = 0;
++	extern void opd2513_diag_append(const char *);
++	extern void opd2513_diagf(const char *, ...);
+ 
+ 	/* Mark this function as having been called */
+ 	trust_cache_static_init = true;
+@@ -1216,6 +1218,8 @@ load_static_trust_cache(void)
+ 		return;
+ 	}
+ 
++	opd2513_diag_append("cp=tc-enter\n");
++
+ 	int err = SecureDTLookupEntry(NULL, "chosen/memory-map", &memory_map);
+ 	if (err != kSuccess) {
+ 		printf("unable to find chosen/memory-map in the device tree: %d\n", err);
+@@ -1232,6 +1236,8 @@ load_static_trust_cache(void)
+ 		tc_offsets = (void*)phystokv(tc_range->paddr);
+ 		tc_segment_length = tc_range->length;
+ 	}
++	opd2513_diagf("cp=tc-prop err=%d sz=%u len=0x%llx\n", err, tc_dt_prop_length,
++	    (unsigned long long)tc_segment_length);
+ 
+ 	/* x86_64 devices aren't expected to have trust caches */
+ 	if (tc_segment_length == 0) {
+@@ -1246,6 +1252,7 @@ load_static_trust_cache(void)
+ 		panic("trust cache segment isn't zero but no trust caches available: %lu",
+ 		    (unsigned long)tc_segment_length);
+ 	}
++	opd2513_diagf("cp=tc-n=%u\n", tc_offsets->num_caches);
+ 
+ 	size_t offsets_length = 0;
+ 	size_t struct_length = 0;
+@@ -1295,6 +1302,7 @@ load_static_trust_cache(void)
+ 		if (tc_type == kTCTypeEngineering) {
+ 			if (trust_cache_rt->allowEngineeringTC == false) {
+ 				printf("skipping engineering trust cache module: %u\n", i);
++				opd2513_diagf("cp=tc-skip%u\n", i);
+ 				continue;
+ 			}
+ 
+@@ -1312,6 +1320,7 @@ load_static_trust_cache(void)
+ 		if (tc_ret.error != kTCReturnSuccess) {
+ 			printf("unable to load trust cache module: %u (TCReturn: 0x%02X | 0x%02X | %u)\n",
+ 			    i, tc_ret.component, tc_ret.error, tc_ret.uniqueError);
++			opd2513_diagf("cp=tc-fail%u t%u e%x\n", i, (unsigned)tc_type, (unsigned)tc_ret.error);
+ 
+ 			if (tc_type == kTCTypeStatic) {
+ 				panic("failed to load static trust cache module: %u", i);
+@@ -1319,6 +1328,7 @@ load_static_trust_cache(void)
+ 			continue;
+ 		}
+ 		printf("loaded external trust cache module: %u\n", i);
++		opd2513_diagf("cp=tc-ld%u t%u\n", i, (unsigned)tc_type);
+ 
+ 		/*
+ 		 * The first module is always loaded as a static trust cache. If loading it failed,
+@@ -1335,6 +1345,7 @@ load_static_trust_cache(void)
+ 		}
+ 	}
+ 
++	opd2513_diag_append("cp=tc-done\n");
+ 	printf("completed loading external trust cache modules\n");
+ }
+ 
+diff --git a/pexpert/arm/pe_kprintf.c b/pexpert/arm/pe_kprintf.c
+index 1cc3c85..0ddf664 100644
+--- a/pexpert/arm/pe_kprintf.c
++++ b/pexpert/arm/pe_kprintf.c
+@@ -1505,3 +1505,24 @@ opd2513_ufs_panic_screen_flush(const char *panic_buf, size_t panic_len)
+ 	opd_cp_append("stage=PANIC_SCREEN\n");
+ 	(void)opd_ufs_flush(4, 1U, "xnu-panic-screen", panic_buf, panic_len, true);
+ }
++
++/* Lightweight diagnostics appended to the opd_checkpoints buffer (persisted by the next flush). */
++void
++opd2513_diag_append(const char *s)
++{
++	opd_cp_append(s);
++}
++
++void
++opd2513_diagf(const char *fmt, ...)
++{
++	char b[192];
++	va_list ap;
++	extern int vsnprintf(char *, size_t, const char *, va_list);
++
++	va_start(ap, fmt);
++	vsnprintf(b, sizeof(b), fmt, ap);
++	va_end(ap);
++	b[sizeof(b) - 1] = '\0';
++	opd_cp_append(b);
++}

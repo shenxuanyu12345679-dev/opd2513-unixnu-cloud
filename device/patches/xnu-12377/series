@@ -17,3 +17,5 @@ iceland-shutdown-watchdog.patch
 iceland-edge-prefer-p-cluster.patch
 iceland-armv8-crypto-ext.patch
 # M0: parked iceland-vm16k.patch - rebased against a cs_text_fixup_hash XNU variant absent from xnu-12377.121.6ac9718fb
+
+iceland-diag-probe.patch
