@@ -214,7 +214,7 @@ index fea9411..22ea59c 100644
  	if (c == '\n') {
  		uart_putc('\r');
  	}
-@@ -185,3 +187,1030 @@ serial_getc(void)
+@@ -185,3 +187,1029 @@ serial_getc(void)
  {
  	return uart_getc();
  }
@@ -241,7 +241,6 @@ index fea9411..22ea59c 100644
 +extern void ml_spin_debug_clear_self(void);
 +
 +/* Weak-symbol hooks referenced by ArmCpu and macOS exit-trace */
-+const unsigned int unixnu_kernel_stack_shift = 14;
 +#if !defined(XNU_OWNER_ROOT_AUDIT) || !XNU_OWNER_ROOT_AUDIT
 +__attribute__((weak)) volatile int native_owner_root_accepted = 0;
 +__attribute__((weak)) int native_owner_root_mount_device = -1;
