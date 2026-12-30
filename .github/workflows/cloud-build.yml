@@ -125,7 +125,8 @@ jobs:
 
       - name: Verify arm64e ptrauth ABI flags
         run: |
-          CLANG="$DEVELOPER_DIR/usr/bin/clang"
+          CLANG="$(xcrun -f clang)"
+          echo "CLANG=$CLANG"
           "$CLANG" --version | head -3
           echo 'int ptrauth_probe(void) { return 0; }' > /tmp/unixnu-ptrauth-probe.c
           "$CLANG" -target arm64e-apple-ios27.0 -mkernel -fsyntax-only \
