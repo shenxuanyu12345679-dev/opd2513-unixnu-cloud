@@ -161,6 +161,7 @@ jobs:
           mkdir -p artifacts
           T=checkouts/UniXNU/out/iceland/macos-27.3-26C5035r/iceland_macos
           cp "$T/boot/boot.img" artifacts/ 2>/dev/null || true
+          cp "$T/boot/boot-install.img" artifacts/ 2>/dev/null || true
           cp "$T/boot/boot.json" artifacts/ 2>/dev/null || true
           cp "$T/payload/payload.img" artifacts/ 2>/dev/null || true
           cp "$T/kernel/kernel.macho" artifacts/ 2>/dev/null || true
