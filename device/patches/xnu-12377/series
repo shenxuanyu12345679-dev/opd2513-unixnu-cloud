@@ -17,5 +17,9 @@ iceland-shutdown-watchdog.patch
 iceland-edge-prefer-p-cluster.patch
 iceland-armv8-crypto-ext.patch
 # M0: parked iceland-vm16k.patch - rebased against a cs_text_fixup_hash XNU variant absent from xnu-12377.121.6ac9718fb
+# Defines unixnu_kernel_stack_shift (aligned kernel stack allocation) so XnuPrelink's reviewed
+# 26C5035r site binds AMFI's PAGE_SHIFT_CONST GOT slot to the stack shift instead of the 4 KiB
+# page shift (12), which panics with "AMFI: failed to create OSDictionary copy: 14".
+iceland-amfi-stack-shift.patch
 
 iceland-diag-probe.patch
