@@ -21,6 +21,12 @@ step() {
 
 step defconfig python3 unixnu defconfig iceland_macos_defconfig -D ../UniXNU-iceland --os macos-27
 step fetch     python3 unixnu fetch --os macos-27
+# build-native-metal-plugin.py reads the kernel GPU ABI / GOP wire headers from the build tree.
+# GopFramebuffer is a selected component (symlinked by tree.assemble); Adreno740 is not selected
+# (iceland uses its own A8XX driver archive), so stage its header directory now: tree.assemble
+# only clears symlinks, so this real directory survives.
+mkdir -p "$W/tree/drivers/Adreno740"
+cp "$C/UniXNU/drivers/Adreno740/NativeAdrenoABI.h" "$W/tree/drivers/Adreno740/NativeAdrenoABI.h"
 step build     python3 unixnu build all -j 8 --os macos-27 --init-data
 step bootimg   python3 unixnu bootimg --os macos-27
 # Same kernel/seed run: boot.img is the ordinary boot (no data-reset, resumes the Data overlay).

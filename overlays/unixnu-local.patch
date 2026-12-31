@@ -272,3 +272,22 @@ index 43e7a3d..308d09c 100644
      if ctx.schema_version == 2:
          env['UNIXNU_PATCH_LIST'] = str(patches.prepare(ctx, modules, env=env))
          generated = ctx.tree / 'build/generated'
+
+diff --git a/components.toml b/components.toml
+index 1111111..2222222 100644
+--- a/components.toml
++++ b/components.toml
+@@ -104,11 +104,11 @@
+ function = "Direct Adreno 740 Metal userspace driver (AIR to NIR to ir3 to PM4, mainline GPU frontend)"
+ scope = "graphics"
+ repository = "https://github.com/UniXNU/NativeMetal.git"
+-revision = "677cdbbbf86035ee912ffb716b95d8339c5664fe"
++revision = "6e484f522ef620d1fa93a58a32f3f27ea054b43e"
+ path = "drivers/NativeMetal"
+ hardware = ["Adreno 740", "SM8550", "kernel GPU user-client ABI"]
+ os_abi = ["ipados-27.0.1-24A446", "macos-27.3-26C5035r"]
+ board_dependencies = ["display integration"]
+ verified_devices = ["sheng"]
+-dependencies = ["Adreno740", "AdrenoPM4"]
++dependencies = ["AdrenoPM4"]
+ source_files = ["objc/NativeAdrenoMetalV2/NativeAdrenoMetalV2.mm", "cpp/pm4-a740/src/emitter.cpp", "cpp/air-to-nir/src/air_to_nir.cpp", "rust/native-metal-v2-ffi/src/lib.rs"]

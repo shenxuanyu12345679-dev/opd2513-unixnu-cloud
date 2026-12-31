@@ -30,6 +30,7 @@ include = [
   "ArmSmmu4K",
   "AdrenoFirmware",
   "AdrenoPM4",
+  "NativeMetal",
 ]
 
 [kernel]
@@ -155,11 +156,11 @@ persistent_data = true
 
 [payload.runtime]
 enabled = true
-# First-boot milestone: skip NativeMetal userland bundle. The SM8850 SoC feed has no
-# Sm8850Platform kit, so Adreno740/NativeMetal cannot resolve for the turnip build
-# (same reason Lolip's 12g board sets gpu_addon = false). NativeLegacyDisplay software
-# rendering still reaches the desktop; re-enable once Sm8850Platform is available.
-gpu_addon = false
+# NativeMetal (NativeAdrenoMetal.bundle) is the userspace Metal driver WindowServer needs;
+# without it GPUBundles reports status 2 (ENOENT) and WindowServer SIGABRTs with no GPU submits.
+# The Adreno740 kernel component is not selected (iceland uses its own A8XX driver built by
+# build-iceland-adreno840.py); its NativeAdrenoABI.h header is staged into the tree by cloud-build.sh.
+gpu_addon = true
 tool = "scripts/build-boot-runtime.py"
 target = "macos27"
 build = "26C5035r"
